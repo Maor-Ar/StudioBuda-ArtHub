@@ -600,8 +600,8 @@ class RegistrationService {
       throw new ConflictError(resolvedEvent.cancellationReason || 'Event is cancelled', 'eventId');
     }
 
-    // Block dummy reservations after occurrence end time has passed.
-    this.ensureEventHasNotEnded(eventDate, resolvedEvent);
+    // Admins can reserve a spot on past, current, and future occurrences.
+    // Regular signup still rejects ended classes in registerForEvent.
 
     if (!(await eventService.checkEventCapacity(actualEventId, eventDate))) {
       throw new ConflictError('Event is at full capacity', 'eventId');

@@ -495,7 +495,7 @@ const EventDetailModal = ({
                         );
                       })
                     )}
-                    {isAdmin && !isPast && !isCancelled ? (
+                    {isAdmin && !isCancelled ? (
                       <TouchableOpacity
                         style={[styles.addRegularButton, adminActionLoading && styles.adminButtonDisabled]}
                         onPress={() => setManualNameModalVisible(true)}
