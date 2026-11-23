@@ -1,5 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { useQuery } from '@apollo/client';
+import { GET_ALL_USERS, GET_EVENT_RESERVED_REGULARS } from '../services/graphql/queries';
 
 const EDITABLE_FIELDS = [
   'title',
@@ -9,6 +11,8 @@ const EDITABLE_FIELDS = [
   'instructorName',
   'maxRegistrations',
 ];
+
+const memberIds = (list = []) => list.map((member) => member.userId).filter(Boolean);
 
 const toFormValues = (values = {}) => ({
   title: String(values.title ?? ''),
@@ -35,11 +39,20 @@ export const getEventEditChanges = (initialValues, currentValues) => {
     changes[field] = current[field];
   });
 
+  if (
+    Array.isArray(initialValues?.reservedRegularUserIds) &&
+    Array.isArray(currentValues?.reservedRegularUserIds) &&
+    initialValues.reservedRegularUserIds.join(',') !== currentValues.reservedRegularUserIds.join(',')
+  ) {
+    changes.reservedRegularUserIds = currentValues.reservedRegularUserIds;
+  }
+
   return changes;
 };
 
 const EventEditModal = ({
   visible,
+  eventId = null,
   initialValues,
   onSubmit,
   onClose,
@@ -47,17 +60,66 @@ const EventEditModal = ({
   title = 'עריכת שיעור',
 }) => {
   const [form, setForm] = useState(toFormValues(initialValues));
+  const [regulars, setRegulars] = useState([]);
+  const [initialRegulars, setInitialRegulars] = useState([]);
+  const [regularSearch, setRegularSearch] = useState('');
+  const [addRegularOpen, setAddRegularOpen] = useState(false);
   const initialValuesRef = useRef(initialValues);
   initialValuesRef.current = initialValues;
+
+  const { data: regularsData, loading: regularsLoading } = useQuery(GET_EVENT_RESERVED_REGULARS, {
+    variables: { eventId },
+    skip: !visible || !eventId,
+    fetchPolicy: 'network-only',
+  });
+  const { data: usersData } = useQuery(GET_ALL_USERS, {
+    skip: !visible || !eventId || !addRegularOpen,
+    fetchPolicy: 'cache-first',
+  });
 
   useEffect(() => {
     if (visible) {
       setForm(toFormValues(initialValuesRef.current));
+      setRegularSearch('');
+      setAddRegularOpen(false);
     }
   }, [visible]);
 
-  const changes = getEventEditChanges(initialValues, form);
-  const canSave = Object.keys(changes).length > 0 && !loading;
+  useEffect(() => {
+    if (!visible || !eventId || regularsLoading) return;
+    const list = (regularsData?.eventReservedRegulars || []).map((member) => ({
+      userId: member.userId,
+      displayName: member.displayName,
+    }));
+    setRegulars(list);
+    setInitialRegulars(list);
+  }, [visible, eventId, regularsData, regularsLoading]);
+
+  const regularUserMatches = useMemo(() => {
+    const query = regularSearch.trim().toLowerCase();
+    const existing = new Set(regulars.map((member) => member.userId));
+    return (usersData?.users || [])
+      .filter((user) => !existing.has(user.id))
+      .filter((user) => {
+        if (!query) return true;
+        const name = `${user.firstName || ''} ${user.lastName || ''} ${user.email || ''}`.toLowerCase();
+        return name.includes(query);
+      })
+      .slice(0, 8);
+  }, [regularSearch, regulars, usersData]);
+
+  const regularsReady = Boolean(eventId) && !regularsLoading;
+  const changes = getEventEditChanges(
+    {
+      ...initialValues,
+      reservedRegularUserIds: regularsReady ? memberIds(initialRegulars) : undefined,
+    },
+    {
+      ...form,
+      reservedRegularUserIds: regularsReady ? memberIds(regulars) : undefined,
+    }
+  );
+  const canSave = Object.keys(changes).length > 0 && !loading && (!eventId || regularsReady);
 
   return (
     <Modal
@@ -121,6 +183,76 @@ const EventEditModal = ({
               keyboardType="numeric"
               placeholderTextColor="#B0A0B8"
             />
+
+            {eventId ? (
+              <View style={styles.regularsBlock}>
+                <Text style={styles.label}>קבועים</Text>
+                <Text style={styles.regularsHelp}>
+                  הרשימה נשמרת לפי היקף העריכה שנבחר. הוספה של מי שכבר שמור בשיעור אחר מעבירה את המקום לכאן.
+                </Text>
+                {regularsLoading ? (
+                  <Text style={styles.regularsHelp}>טוען קבועים...</Text>
+                ) : regulars.length === 0 ? (
+                  <Text style={styles.emptyRegularsText}>אין קבועים בשיעור זה</Text>
+                ) : (
+                  regulars.map((member) => (
+                    <View key={member.userId} style={styles.personRow}>
+                      <TouchableOpacity
+                        onPress={() =>
+                          setRegulars((prev) => prev.filter((item) => item.userId !== member.userId))
+                        }
+                        accessibilityRole="button"
+                        accessibilityLabel="הסר קבוע"
+                      >
+                        <Text style={styles.personRemoveText}>הסר קבוע</Text>
+                      </TouchableOpacity>
+                      <Text style={styles.personName} numberOfLines={1}>
+                        {member.displayName}
+                      </Text>
+                    </View>
+                  ))
+                )}
+                <TouchableOpacity
+                  style={styles.addRegularButton}
+                  onPress={() => setAddRegularOpen((open) => !open)}
+                >
+                  <Text style={styles.addRegularButtonText}>
+                    {addRegularOpen ? 'סגור חיפוש' : '+ הוסף קבוע'}
+                  </Text>
+                </TouchableOpacity>
+                {addRegularOpen ? (
+                  <>
+                    <TextInput
+                      style={styles.regularSearchInput}
+                      value={regularSearch}
+                      onChangeText={setRegularSearch}
+                      placeholder="חיפוש לפי שם או אימייל"
+                      placeholderTextColor="#B0A0B8"
+                    />
+                    {regularUserMatches.map((user) => (
+                      <TouchableOpacity
+                        key={user.id}
+                        style={styles.userPickRow}
+                        onPress={() => {
+                          const displayName =
+                            `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email || 'משתמש';
+                          setRegulars((prev) =>
+                            prev.some((item) => item.userId === user.id)
+                              ? prev
+                              : [...prev, { userId: user.id, displayName }]
+                          );
+                          setRegularSearch('');
+                        }}
+                      >
+                        <Text style={styles.personName}>
+                          {user.firstName} {user.lastName}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                ) : null}
+              </View>
+            ) : null}
           </ScrollView>
 
           <View style={styles.actions}>
@@ -223,6 +355,82 @@ const styles = StyleSheet.create({
   },
   disabledButton: {
     opacity: 0.6,
+  },
+  regularsBlock: {
+    marginTop: 6,
+  },
+  regularsHelp: {
+    color: '#FFD1E3',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    marginBottom: 8,
+    fontSize: 12,
+    lineHeight: 18,
+    opacity: 0.9,
+  },
+  emptyRegularsText: {
+    color: '#D4B8E0',
+    fontSize: 13,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    marginBottom: 6,
+  },
+  personRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 209, 227, 0.12)',
+  },
+  personName: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '500',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    flex: 1,
+    marginLeft: 10,
+  },
+  personRemoveText: {
+    color: '#FFD1E3',
+    fontSize: 13,
+    fontWeight: '600',
+    opacity: 0.8,
+  },
+  addRegularButton: {
+    alignSelf: 'stretch',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 209, 227, 0.45)',
+    borderStyle: 'dashed',
+    minHeight: 44,
+    paddingVertical: 10,
+    marginTop: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addRegularButtonText: {
+    color: '#FFD1E3',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  regularSearchInput: {
+    marginTop: 8,
+    backgroundColor: 'rgba(255, 209, 227, 0.15)',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    color: '#FFFFFF',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  userPickRow: {
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: 'flex-end',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 209, 227, 0.12)',
   },
 });
 

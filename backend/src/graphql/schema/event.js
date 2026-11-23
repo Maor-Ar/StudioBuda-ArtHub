@@ -14,6 +14,7 @@ export const eventTypeDefs = gql`
     duration: Int
     instructorName: String
     maxRegistrations: Int
+    reservedRegularUserIds: [ID!]
   }
 
   input EventOccurrenceOverrideInput {
@@ -23,6 +24,7 @@ export const eventTypeDefs = gql`
     duration: Int
     instructorName: String
     maxRegistrations: Int
+    reservedRegularUserIds: [ID!]
   }
 
   input AdminEditEventInput {
@@ -117,6 +119,7 @@ export const eventTypeDefs = gql`
     eventType: String
     price: Float
     isActive: Boolean
+    reservedRegularUserIds: [ID!]
   }
 `;
 

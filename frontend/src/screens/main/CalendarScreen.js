@@ -174,6 +174,7 @@ const CalendarScreen = () => {
         current.availableSpots === updated.availableSpots &&
         current.isCancelled === updated.isCancelled &&
         current.viewerIsReservedRegular === updated.viewerIsReservedRegular &&
+        current.hasOccurrenceOverride === updated.hasOccurrenceOverride &&
         current.title === updated.title &&
         current.startTime === updated.startTime
       ) {

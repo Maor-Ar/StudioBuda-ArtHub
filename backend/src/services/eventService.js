@@ -144,6 +144,12 @@ class EventService {
       updatedAt: new Date(),
     };
 
+    const previousRegulars = reservedRegularIds(event);
+    const regularsListChanged = Object.prototype.hasOwnProperty.call(eventData, 'reservedRegularUserIds');
+    if (regularsListChanged) {
+      updateData.reservedRegularUserIds = reservedRegularIds(eventData.reservedRegularUserIds);
+    }
+
     if (eventData.date) {
       updateData.date = toTimestampDate(eventData.date);
     }
@@ -159,6 +165,15 @@ class EventService {
     this.assertRecurrenceEndDate(nextDate, nextEndDate);
 
     await db.collection('events').doc(actualEventId).update(updateData);
+
+    if (regularsListChanged) {
+      const reservedRegularService = (await import('./reservedRegularService.js')).default;
+      await reservedRegularService.applySeriesRegularsSideEffects(
+        actualEventId,
+        previousRegulars,
+        updateData.reservedRegularUserIds
+      );
+    }
 
     // Invalidate cache
     await cacheService.delPattern('events:*');
@@ -286,7 +301,7 @@ class EventService {
 
     const registrationService = (await import('./registrationService.js')).default;
     const count = await registrationService.getOccurrenceCount(actualEventId, dateKey);
-    const occupied = occupiedSeatCount(count, event);
+    const occupied = occupiedSeatCount(count, resolvedEvent);
 
     return occupied < resolvedEvent.maxRegistrations;
   }
@@ -345,7 +360,12 @@ class EventService {
     const previousDateKey = subtractOneUtcDayKey(splitDateKey);
     const previousDate = new Date(`${previousDateKey}T00:00:00.000Z`);
 
-    const regulars = reservedRegularIds(event);
+    const originalRegulars = reservedRegularIds(event);
+    const nextRegulars = Object.prototype.hasOwnProperty.call(patch, 'reservedRegularUserIds')
+      ? reservedRegularIds(patch.reservedRegularUserIds)
+      : originalRegulars;
+    const remainingRegulars = nextRegulars.filter((userId) => originalRegulars.includes(userId));
+    const addedRegulars = nextRegulars.filter((userId) => !originalRegulars.includes(userId));
     const newEventDoc = {
       date: splitDate,
       startTime: patch.startTime ?? event.startTime,
@@ -360,7 +380,7 @@ class EventService {
       price: event.price ?? null,
       isActive: true,
       registeredUsers: [],
-      reservedRegularUserIds: regulars,
+      reservedRegularUserIds: nextRegulars,
       createdAt: new Date(),
       updatedAt: new Date(),
       createdBy: adminId,
@@ -372,7 +392,6 @@ class EventService {
 
     await db.collection('events').doc(event.id).update({
       recurrenceEndDate: previousDate,
-      reservedRegularUserIds: [],
       updatedAt: new Date(),
     });
 
@@ -388,7 +407,10 @@ class EventService {
     ]);
 
     const reservedRegularService = (await import('./reservedRegularService.js')).default;
-    await reservedRegularService.moveHoldersToSeries(event.id, newRef.id, regulars);
+    await reservedRegularService.moveHoldersToSeries(event.id, newRef.id, remainingRegulars);
+    for (const userId of addedRegulars) {
+      await reservedRegularService.adoptIntoSeries(newRef.id, userId);
+    }
 
     await cacheService.delPattern('events:*');
     await cacheService.del(cacheService.getEventKey(event.id));

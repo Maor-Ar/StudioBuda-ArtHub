@@ -5,6 +5,7 @@ import {
   mergeOverrideFields,
   sanitizeOverridePatch,
 } from '../../../src/utils/occurrenceOverrides.js';
+import { occupiedSeatCount } from '../../../src/utils/reservedRegulars.js';
 
 describe('occurrenceOverrides', () => {
   const baseEvent = {
@@ -16,6 +17,7 @@ describe('occurrenceOverrides', () => {
     instructorName: 'יערה',
     maxRegistrations: 6,
     eventType: 'subscription_only',
+    reservedRegularUserIds: ['a', 'b'],
   };
 
   it('applies only whitelisted override fields', () => {
@@ -85,6 +87,38 @@ describe('occurrenceOverrides', () => {
       duration: 75,
       maxRegistrations: 4,
       title: 'שיעור',
+    });
+  });
+
+  it('uses a date-only reservedRegularUserIds override for occupancy', () => {
+    const resolved = applyOverrideToEvent(baseEvent, {
+      overrides: { reservedRegularUserIds: ['c'] },
+    });
+
+    expect(resolved.reservedRegularUserIds).toEqual(['c']);
+    expect(resolved.overriddenFields).toContain('reservedRegularUserIds');
+    expect(occupiedSeatCount(2, resolved)).toBe(3);
+  });
+
+  it('falls back to the series regulars list when no reservedRegularUserIds override is present', () => {
+    const resolved = applyOverrideToEvent(baseEvent, {
+      overrides: { title: 'צבע' },
+    });
+
+    expect(resolved.reservedRegularUserIds).toEqual(['a', 'b']);
+    expect(resolved.overriddenFields).toEqual(['title']);
+    expect(occupiedSeatCount(2, resolved)).toBe(4);
+  });
+
+  it('treats an empty reservedRegularUserIds override as a full replacement list', () => {
+    const resolved = applyOverrideToEvent(baseEvent, {
+      overrides: { reservedRegularUserIds: [] },
+    });
+
+    expect(resolved.reservedRegularUserIds).toEqual([]);
+    expect(occupiedSeatCount(2, resolved)).toBe(2);
+    expect(sanitizeOverridePatch({ reservedRegularUserIds: ['u1', '', 'u2'] })).toEqual({
+      reservedRegularUserIds: ['u1', 'u2'],
     });
   });
 });

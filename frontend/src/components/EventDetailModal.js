@@ -593,6 +593,7 @@ const EventDetailModal = ({
       </Modal>
       <EventEditModal
         visible={editModalVisible}
+        eventId={event.id}
         initialValues={event}
         loading={adminEditLoading}
         title={selectedScopeOption.title}
@@ -601,6 +602,7 @@ const EventDetailModal = ({
           if (!changes || Object.keys(changes).length === 0) return;
           onAdminEdit?.(changes, editScope);
           setEditModalVisible(false);
+          refetchRegulars();
         }}
       />
     </Modal>

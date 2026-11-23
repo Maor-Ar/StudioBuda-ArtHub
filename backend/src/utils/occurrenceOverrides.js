@@ -1,4 +1,5 @@
 import { ValidationError } from './errors.js';
+import { reservedRegularIds } from './reservedRegulars.js';
 import { validateName, validatePositiveNumber, validateTime } from './validators.js';
 
 export const OVERRIDABLE_EVENT_FIELDS = [
@@ -8,6 +9,7 @@ export const OVERRIDABLE_EVENT_FIELDS = [
   'duration',
   'instructorName',
   'maxRegistrations',
+  'reservedRegularUserIds',
 ];
 
 export const getOverrideDocId = (eventId, dateKey) => `${eventId}_${dateKey}`;
@@ -40,6 +42,13 @@ export const sanitizeOverridePatch = (overrides = {}) => {
       continue;
     }
     if (value === undefined) continue;
+    if (field === 'reservedRegularUserIds') {
+      if (!Array.isArray(value)) {
+        throw new ValidationError('Invalid reservedRegularUserIds', 'reservedRegularUserIds');
+      }
+      patch[field] = reservedRegularIds(value);
+      continue;
+    }
     if (field === 'duration' || field === 'maxRegistrations') {
       patch[field] = Number(value);
     } else {
@@ -67,6 +76,11 @@ export const validateOverridePatch = (patch = {}) => {
   }
   if (patch.maxRegistrations !== undefined && patch.maxRegistrations !== null) {
     validatePositiveNumber(patch.maxRegistrations, 'maxRegistrations');
+  }
+  if (patch.reservedRegularUserIds !== undefined && patch.reservedRegularUserIds !== null) {
+    if (!Array.isArray(patch.reservedRegularUserIds)) {
+      throw new ValidationError('Invalid reservedRegularUserIds', 'reservedRegularUserIds');
+    }
   }
 };
 

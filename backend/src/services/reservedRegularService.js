@@ -10,6 +10,7 @@ import {
   isRegularsListFull,
   lockStillHeld,
   reservedRegularIds,
+  reservedSeatMovePatch,
   startOfNextUtcDay,
   toDateValue,
   utcWeekday,
@@ -200,6 +201,112 @@ class ReservedRegularService {
     );
   }
 
+  async clearLockIfForEvent(userId, eventId) {
+    if (!userId || !eventId) return;
+    const actualEventId = this.seriesId(eventId);
+    const lockRef = db.collection(LOCKS_COLLECTION).doc(userId);
+    const lock = await lockRef.get();
+    if (lock.exists && lock.data()?.eventId === actualEventId) {
+      await lockRef.delete();
+    }
+  }
+
+  async ensureLock(userId, eventId) {
+    if (!userId || !eventId) return;
+    const actualEventId = this.seriesId(eventId);
+    await db.collection(LOCKS_COLLECTION).doc(userId).set(
+      {
+        eventId: actualEventId,
+        userId,
+        updatedAt: new Date(),
+      },
+      { merge: true }
+    );
+  }
+
+  async transferHolder(userId, fromEventId, toEventId) {
+    if (!userId || !fromEventId || !toEventId) return;
+    const fromId = this.seriesId(fromEventId);
+    const toId = this.seriesId(toEventId);
+    if (fromId === toId) return;
+
+    const fromRef = db.collection('events').doc(fromId);
+    const toRef = db.collection('events').doc(toId);
+    const lockRef = db.collection(LOCKS_COLLECTION).doc(userId);
+    const now = new Date();
+
+    await db.runTransaction(async (tx) => {
+      const toSnap = await tx.get(toRef);
+      const fromSnap = await tx.get(fromRef);
+      await tx.get(lockRef);
+      if (!toSnap.exists) {
+        throw new ValidationError(INELIGIBLE_MESSAGE, 'reservedEventId');
+      }
+
+      const toEvent = { id: toSnap.id, ...toSnap.data() };
+      const toIds = reservedRegularIds(toEvent);
+      if (!toIds.includes(userId)) {
+        if (isRegularsListFull(toEvent, toEvent.maxRegistrations)) {
+          throw new ConflictError(NO_SEAT_MESSAGE, 'reservedEventId');
+        }
+        tx.update(toRef, {
+          reservedRegularUserIds: [...toIds, userId],
+          updatedAt: now,
+        });
+      }
+
+      if (fromSnap.exists) {
+        const fromIds = reservedRegularIds(fromSnap.data()).filter((id) => id !== userId);
+        tx.update(fromRef, { reservedRegularUserIds: fromIds, updatedAt: now });
+      }
+
+      tx.set(
+        lockRef,
+        {
+          eventId: toId,
+          userId,
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+    });
+
+    await this.moveHoldersToSeries(fromId, toId, [userId]);
+    await this.invalidateEvent(fromId);
+    await this.invalidateEvent(toId);
+  }
+
+  async adoptIntoSeries(eventId, userId) {
+    if (!eventId || !userId) return;
+    const target = this.seriesId(eventId);
+    const holding = await this.findHolding(userId);
+    if (holding?.reservedEventId && holding.reservedEventId !== target) {
+      await this.transferHolder(userId, holding.reservedEventId, target);
+      return;
+    }
+    await this.ensureLock(userId, target);
+  }
+
+  async applySeriesRegularsSideEffects(eventId, previousIds, nextIds) {
+    const actualEventId = this.seriesId(eventId);
+    const previous = reservedRegularIds(previousIds);
+    const next = reservedRegularIds(nextIds);
+    const nextSet = new Set(next);
+    const previousSet = new Set(previous);
+
+    for (const userId of previous) {
+      if (!nextSet.has(userId)) {
+        await this.clearLockIfForEvent(userId, actualEventId);
+      }
+    }
+
+    for (const userId of next) {
+      if (!previousSet.has(userId)) {
+        await this.adoptIntoSeries(actualEventId, userId);
+      }
+    }
+  }
+
   async moveHoldersToSeries(oldEventId, newEventId, userIds) {
     const ids = reservedRegularIds(userIds);
     if (!oldEventId || !newEventId || ids.length === 0) return;
@@ -228,7 +335,7 @@ class ReservedRegularService {
       const tx = { id: doc.id, ...doc.data() };
       if (!holdsReservedSeat(tx)) continue;
       if (!ids.includes(tx.userId)) continue;
-      batch.update(doc.ref, { reservedEventId: newEventId, updatedAt: now });
+      batch.update(doc.ref, reservedSeatMovePatch(newEventId, now));
       writes += 1;
       await commitIfNeeded(false);
     }
@@ -255,8 +362,13 @@ class ReservedRegularService {
   }
 
   async listMembers(eventId) {
-    const event = await this.getSeries(eventId);
-    const ids = reservedRegularIds(event);
+    const { actualEventId, dateKey } = parseEventOccurrenceId(eventId);
+    const event = await this.getSeries(actualEventId);
+    let ids = reservedRegularIds(event);
+    if (dateKey) {
+      const overrideDoc = await occurrenceOverrideService.getForOccurrence(actualEventId, dateKey);
+      ids = reservedRegularIds(occurrenceOverrideService.applyToEvent(event, overrideDoc));
+    }
     const users = await userService.getUsersByIds(ids);
     return ids.map((userId) => {
       const user = users.get(userId);
@@ -270,7 +382,18 @@ class ReservedRegularService {
   async addRegular(eventId, userId) {
     await userService.getUserById(userId);
     await this.releaseExpiredSeatsForUser(userId);
-    await this.assertNoHoldingReservation(userId);
+    const target = this.seriesId(eventId);
+    const holding = await this.findHolding(userId);
+    if (holding?.reservedEventId === target) {
+      throw new ConflictError(this.claimFailureMessage('already_member'), 'userId');
+    }
+    if (holding?.reservedEventId) {
+      await this.assertClassAvailable(eventId);
+      await this.transferHolder(userId, holding.reservedEventId, target);
+      const event = await this.getSeries(target);
+      await this.notifyIfOverbooked(event, userId);
+      return true;
+    }
     const claim = await this.tryClaimSeat(eventId, userId);
     if (!claim.claimed) {
       const isConflict = claim.reason === 'full' || claim.reason === 'already_member' || claim.reason === 'other_seat';
@@ -303,7 +426,6 @@ class ReservedRegularService {
       registrationService.countRegistrationsByEventAndDate(keys),
       occurrenceOverrideService.getForOccurrences(keys),
     ]);
-    const regulars = reservedRegularIds(event).length;
     const overbooked = [];
 
     for (const instance of instances) {
@@ -312,6 +434,7 @@ class ReservedRegularService {
       if (occurrenceOverrideService.isCancelled(overrideDoc)) continue;
       const resolved = occurrenceOverrideService.applyToEvent(event, overrideDoc);
       const dropIns = counts[`${event.id}:${dateKey}`] || 0;
+      const regulars = reservedRegularIds(resolved).length;
       const max = Number(resolved.maxRegistrations || 0);
       if (dropIns + regulars > max) {
         overbooked.push({ dateKey, dropIns, regulars, max });

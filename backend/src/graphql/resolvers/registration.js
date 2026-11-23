@@ -44,7 +44,7 @@ const enrichRegistrationsWithEvents = async (registrations) => {
       _enrichedEvent: resolved
         ? {
             ...resolved,
-            registeredCount: occupiedSeatCount(registrationCounts[countKey] || 0, event),
+            registeredCount: occupiedSeatCount(registrationCounts[countKey] || 0, resolved),
           }
         : null,
     };
@@ -156,7 +156,7 @@ export const registrationResolvers = {
         ...resolved,
         registeredCount: occupiedSeatCount(
           registrationCounts[`${registration.eventId}:${dateKey}`] || 0,
-          event
+          resolved
         ),
       };
     },

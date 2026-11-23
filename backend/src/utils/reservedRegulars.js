@@ -79,6 +79,12 @@ export const holdsReservedSeat = (transaction, now = new Date()) => {
   return !!(releaseAt && releaseAt.getTime() > now.getTime());
 };
 
+/** Re-point a reserved-seat transaction to another series. Never cancels Hyp. */
+export const reservedSeatMovePatch = (newEventId, now = new Date()) => ({
+  reservedEventId: newEventId,
+  updatedAt: now,
+});
+
 export const lockStillHeld = (lock, now = new Date()) => {
   if (!lock?.eventId) return false;
   const releaseAt = toDateValue(lock.reservationReleaseAt);

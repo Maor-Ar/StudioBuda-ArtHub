@@ -1,11 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput,
   Modal, ActivityIndicator, Alert, Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useMutation } from '@apollo/client';
-import { GET_ALL_EVENTS } from '../../services/graphql/queries';
+import { GET_ALL_EVENTS, GET_ALL_USERS, GET_EVENT_RESERVED_REGULARS } from '../../services/graphql/queries';
 import { CREATE_EVENT, UPDATE_EVENT, DELETE_EVENT } from '../../services/graphql/mutations';
 import { EVENT_TYPES } from '../../utils/constants';
 import { useShouldShowLocalLoader } from '../../context/LoadingContext';
@@ -37,8 +37,21 @@ const AdminEventsScreen = ({ navigation }) => {
   const [editingEvent, setEditingEvent] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [filter, setFilter] = useState('all');
+  const [editRegulars, setEditRegulars] = useState([]);
+  const [initialRegularIds, setInitialRegularIds] = useState('');
+  const [regularSearch, setRegularSearch] = useState('');
+  const [addRegularOpen, setAddRegularOpen] = useState(false);
 
   const { data, loading, refetch } = useQuery(GET_ALL_EVENTS, { fetchPolicy: 'network-only' });
+  const { data: regularsData, loading: regularsLoading } = useQuery(GET_EVENT_RESERVED_REGULARS, {
+    variables: { eventId: editingEvent?.id },
+    skip: !modalVisible || !editingEvent?.id,
+    fetchPolicy: 'network-only',
+  });
+  const { data: usersData } = useQuery(GET_ALL_USERS, {
+    skip: !modalVisible || !editingEvent || !addRegularOpen,
+    fetchPolicy: 'cache-first',
+  });
 
   const [createEvent, { loading: creating }] = useMutation(CREATE_EVENT, {
     onCompleted: () => { setModalVisible(false); resetForm(); refetch(); },
@@ -63,7 +76,14 @@ const AdminEventsScreen = ({ navigation }) => {
     else { Alert.alert(title, msg); }
   };
 
-  const resetForm = () => { setForm(EMPTY_FORM); setEditingEvent(null); };
+  const resetForm = () => {
+    setForm(EMPTY_FORM);
+    setEditingEvent(null);
+    setEditRegulars([]);
+    setInitialRegularIds('');
+    setRegularSearch('');
+    setAddRegularOpen(false);
+  };
 
   const openCreate = () => { resetForm(); setModalVisible(true); };
 
@@ -85,6 +105,29 @@ const AdminEventsScreen = ({ navigation }) => {
     });
     setModalVisible(true);
   };
+
+  useEffect(() => {
+    if (!modalVisible || !editingEvent || regularsLoading) return;
+    const list = (regularsData?.eventReservedRegulars || []).map((member) => ({
+      userId: member.userId,
+      displayName: member.displayName,
+    }));
+    setEditRegulars(list);
+    setInitialRegularIds(list.map((member) => member.userId).join(','));
+  }, [modalVisible, editingEvent, regularsData, regularsLoading]);
+
+  const regularUserMatches = useMemo(() => {
+    const query = regularSearch.trim().toLowerCase();
+    const existing = new Set(editRegulars.map((member) => member.userId));
+    return (usersData?.users || [])
+      .filter((user) => !existing.has(user.id))
+      .filter((user) => {
+        if (!query) return true;
+        const name = `${user.firstName || ''} ${user.lastName || ''} ${user.email || ''}`.toLowerCase();
+        return name.includes(query);
+      })
+      .slice(0, 8);
+  }, [regularSearch, editRegulars, usersData]);
 
   const handleSave = async () => {
     if (!form.title || !form.date || !form.startTime) {
@@ -111,6 +154,10 @@ const AdminEventsScreen = ({ navigation }) => {
     };
 
     if (editingEvent) {
+      const nextRegularIds = editRegulars.map((member) => member.userId);
+      if (nextRegularIds.join(',') !== initialRegularIds) {
+        input.reservedRegularUserIds = nextRegularIds;
+      }
       await updateEvent({ variables: { id: editingEvent.id, input } });
     } else {
       await createEvent({ variables: { input } });
@@ -268,6 +315,72 @@ const AdminEventsScreen = ({ navigation }) => {
                 </>
               )}
 
+              {editingEvent ? (
+                <>
+                  <Text style={styles.fieldLabel}>קבועים</Text>
+                  <Text style={styles.regularsHelp}>
+                    נשמר לכל הסדרה. הוספה של מי שכבר שמור בשיעור אחר מעבירה את המקום לכאן בלי חיוב מחדש.
+                  </Text>
+                  {regularsLoading ? (
+                    <Text style={styles.regularsHelp}>טוען קבועים...</Text>
+                  ) : editRegulars.length === 0 ? (
+                    <Text style={styles.regularsHelp}>אין קבועים בשיעור זה</Text>
+                  ) : (
+                    editRegulars.map((member) => (
+                      <View key={member.userId} style={styles.regularRow}>
+                        <TouchableOpacity
+                          onPress={() =>
+                            setEditRegulars((prev) => prev.filter((item) => item.userId !== member.userId))
+                          }
+                        >
+                          <Text style={styles.regularRemoveText}>הסר</Text>
+                        </TouchableOpacity>
+                        <Text style={styles.regularName}>{member.displayName}</Text>
+                      </View>
+                    ))
+                  )}
+                  <TouchableOpacity
+                    style={styles.addRegularBtn}
+                    onPress={() => setAddRegularOpen((open) => !open)}
+                  >
+                    <Text style={styles.addRegularBtnText}>
+                      {addRegularOpen ? 'סגור חיפוש' : '+ הוסף קבוע'}
+                    </Text>
+                  </TouchableOpacity>
+                  {addRegularOpen ? (
+                    <>
+                      <TextInput
+                        style={styles.input}
+                        value={regularSearch}
+                        onChangeText={setRegularSearch}
+                        placeholder="חיפוש לפי שם או אימייל"
+                        placeholderTextColor="#999"
+                      />
+                      {regularUserMatches.map((user) => (
+                        <TouchableOpacity
+                          key={user.id}
+                          style={styles.userPickRow}
+                          onPress={() => {
+                            const displayName =
+                              `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email || 'משתמש';
+                            setEditRegulars((prev) =>
+                              prev.some((item) => item.userId === user.id)
+                                ? prev
+                                : [...prev, { userId: user.id, displayName }]
+                            );
+                            setRegularSearch('');
+                          }}
+                        >
+                          <Text style={styles.regularName}>
+                            {user.firstName} {user.lastName}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+
               <View style={styles.modalActions}>
                 <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={creating || updating}>
                   {showSaveSpinner ? <ActivityIndicator color="#FFF" /> : <Text style={styles.saveBtnText}>שמור</Text>}
@@ -331,6 +444,13 @@ const styles = StyleSheet.create({
   saveBtnText: { color: '#FFF', fontSize: 16, fontWeight: '600' },
   cancelFormBtn: { flex: 1, backgroundColor: '#F0E6F6', borderRadius: 14, paddingVertical: 12, alignItems: 'center' },
   cancelFormBtnText: { color: '#5D3587', fontSize: 16, fontWeight: '600' },
+  regularsHelp: { fontSize: 12, color: '#7A5A8C', textAlign: 'right', marginBottom: 8, lineHeight: 18 },
+  regularRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#F0E6F6' },
+  regularName: { fontSize: 14, color: '#4E0D66', textAlign: 'right', flex: 1, marginLeft: 10 },
+  regularRemoveText: { fontSize: 13, color: '#AB5FBD', fontWeight: '600' },
+  addRegularBtn: { marginTop: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: '#AB5FBD', borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
+  addRegularBtnText: { color: '#AB5FBD', fontSize: 14, fontWeight: '600' },
+  userPickRow: { paddingVertical: 10, alignItems: 'flex-end', borderBottomWidth: 1, borderBottomColor: '#F0E6F6' },
 });
 
 export default AdminEventsScreen;

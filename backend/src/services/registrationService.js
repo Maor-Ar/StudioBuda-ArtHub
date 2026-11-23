@@ -16,6 +16,7 @@ import eventService from './eventService.js';
 import transactionService from './transactionService.js';
 import cacheService from './cacheService.js';
 import occurrenceOverrideService from './occurrenceOverrideService.js';
+import { applyOverrideToEvent, getOverrideDocId } from '../utils/occurrenceOverrides.js';
 import { evaluateDropInCapacity, reservedRegularIds } from '../utils/reservedRegulars.js';
 
 const DUMMY_USER_ID = 'DummyUser';
@@ -209,17 +210,28 @@ class RegistrationService {
     const registrationRef = db.collection(collectionName).doc();
 
     const eventRef = db.collection('events').doc(eventId);
+    const overrideRef = db
+      .collection('event_occurrence_overrides')
+      .doc(getOverrideDocId(eventId, dateKey));
+
 
     try {
       await db.runTransaction(async (transaction) => {
         const snap = await transaction.get(countRef);
         const eventSnap = await transaction.get(eventRef);
+        const overrideSnap = await transaction.get(overrideRef);
         const count = snap.exists ? (snap.data().count || 0) : 0;
-        const regulars = reservedRegularIds(eventSnap.exists ? eventSnap.data() : []);
+        const eventData = eventSnap.exists ? eventSnap.data() : {};
+        const overrideDoc = overrideSnap.exists ? overrideSnap.data() : null;
+        const resolved = applyOverrideToEvent(eventData, overrideDoc);
+        const regulars = reservedRegularIds(resolved);
+        const effectiveMax = Number.isFinite(Number(resolved.maxRegistrations))
+          ? Number(resolved.maxRegistrations)
+          : max;
         const decision = evaluateDropInCapacity({
           dropInCount: count,
           reservedRegularUserIds: regulars,
-          maxRegistrations: max,
+          maxRegistrations: effectiveMax,
           enforceAutoClose,
           autoCloseClosed: isRegistrationClosedForNoSignups({
             dateValue: occurrenceDate,
@@ -383,7 +395,7 @@ class RegistrationService {
     // Auto-close: no signups by 1 hour before start → class is closed for registration.
     // Regulars count as signups, so a class with only regulars stays open.
     const registeredCount = await this.getOccurrenceCount(actualEventId, dateKey);
-    const regulars = reservedRegularIds(event);
+    const regulars = reservedRegularIds(resolvedEvent);
     if (regulars.includes(userId)) {
       throw new ConflictError('המקום שלך שמור בשיעור הזה', 'eventId');
     }
