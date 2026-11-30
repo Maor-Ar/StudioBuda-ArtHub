@@ -53,8 +53,16 @@ export const authResolvers = {
             });
             throw new ValidationError('User with this email already exists', 'email');
           }
+        } else if (
+          errorCode === 'auth/invalid-password' ||
+          errorCode === 'auth/weak-password' ||
+          errorCode === 'auth/password-does-not-meet-requirements'
+        ) {
+          throw new ValidationError('הסיסמה חייבת להכיל לפחות 6 תווים', 'password');
+        } else if (errorCode === 'auth/invalid-email') {
+          throw new ValidationError('כתובת האימייל אינה תקינה', 'email');
         } else {
-          throw new AuthenticationError('Failed to create user account');
+          throw new AuthenticationError('לא הצלחנו ליצור את החשבון, נסו שוב');
         }
       }
 

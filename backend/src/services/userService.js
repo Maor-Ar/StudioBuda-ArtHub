@@ -1,12 +1,13 @@
 import { db, auth } from '../config/firebase.js';
 import { USER_TYPES, USER_ROLES } from '../config/constants.js';
 import { NotFoundError, ValidationError } from '../utils/errors.js';
-import { validateEmail, validatePhone, validateName } from '../utils/validators.js';
+import { validateEmail, validatePhone, validateName, normalizePhone } from '../utils/validators.js';
 import cacheService from './cacheService.js';
 
 class UserService {
   async createUser(userData) {
-    const { firstName, lastName, phone, email, passwordHash, userType, role, firebaseUid } = userData;
+    const { firstName, lastName, email, passwordHash, userType, role, firebaseUid } = userData;
+    const phone = normalizePhone(userData.phone);
 
     // Validate inputs
     const isOAuthUser = userType && userType !== USER_TYPES.REGULAR;

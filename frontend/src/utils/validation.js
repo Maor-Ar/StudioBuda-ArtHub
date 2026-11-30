@@ -3,6 +3,20 @@
  * Provides validation functions with Hebrew error messages
  */
 
+const INVALID_EMAIL = 'כתובת האימייל אינה תקינה';
+
+// Common endings that pass a loose "has a dot" check and then fail on the server.
+const TLD_TYPOS = {
+  con: 'com',
+  cmo: 'com',
+  comm: 'com',
+  coom: 'com',
+  cpm: 'com',
+  nte: 'net',
+  nett: 'net',
+  ogr: 'org',
+};
+
 /**
  * Validates email format
  * @param {string} email - Email address to validate
@@ -16,11 +30,21 @@ export const validateEmail = (email) => {
     };
   }
 
+  const trimmed = email.trim().toLowerCase();
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email.trim())) {
+  if (!emailRegex.test(trimmed) || trimmed.includes('..') || trimmed.endsWith('.')) {
     return {
       isValid: false,
-      error: 'כתובת האימייל אינה תקינה',
+      error: INVALID_EMAIL,
+    };
+  }
+
+  const tld = trimmed.slice(trimmed.lastIndexOf('.') + 1);
+  const suggestion = TLD_TYPOS[tld];
+  if (suggestion) {
+    return {
+      isValid: false,
+      error: `${INVALID_EMAIL}. ייתכן שהסיומת צריכה להיות .${suggestion}`,
     };
   }
 

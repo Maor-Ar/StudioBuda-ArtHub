@@ -6,7 +6,7 @@ import { requireManager, requireAdmin } from '../middleware/permissions.js';
 import { USER_ROLES } from '../../config/constants.js';
 import { TRANSACTION_TYPES } from '../../config/constants.js';
 import { ValidationError, ConflictError } from '../../utils/errors.js';
-import { validateEmail, validatePhone, validateName } from '../../utils/validators.js';
+import { validateEmail, validatePhone, validateName, normalizePhone } from '../../utils/validators.js';
 import logger from '../../utils/logger.js';
 
 async function countActiveAdmins() {
@@ -59,7 +59,7 @@ export const adminResolvers = {
         updates.lastName = String(input.lastName).trim();
       }
       if (input.phone != null) {
-        const p = String(input.phone).trim();
+        const p = normalizePhone(String(input.phone).trim());
         if (p.length > 0) {
           validatePhone(p);
         }

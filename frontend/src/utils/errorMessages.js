@@ -16,7 +16,10 @@ export const AUTH_ERRORS = {
   // Registration errors
   EMAIL_EXISTS: 'כתובת האימייל כבר קיימת במערכת',
   USER_EXISTS: 'משתמש עם אימייל זה כבר קיים במערכת',
-  WEAK_PASSWORD: 'הסיסמה חלשה מדי, נסה סיסמה חזקה יותר',
+  WEAK_PASSWORD: 'הסיסמה חייבת להכיל לפחות 6 תווים',
+  INVALID_PHONE: 'מספר הטלפון אינו תקין. יש להזין מספר ישראלי, למשל 0501234567',
+  INVALID_FIRST_NAME: 'שם פרטי אינו תקין',
+  INVALID_LAST_NAME: 'שם משפחה אינו תקין',
 
   // OAuth errors
   OAUTH_CANCELLED: 'ההתחברות בוטלה',
@@ -122,8 +125,35 @@ export const getGraphQLErrorMessage = (error) => {
     return 'השיעור נסגר להרשמה: שיעור שלא נרשמו אליו עד שעה לפני תחילתו מתבטל';
   }
 
-  // Authentication errors
-  if (lowerMessage.includes('invalid email') || lowerMessage.includes('invalid password')) {
+  // Account field errors. These must be checked before the login message,
+  // because "Invalid email format" also contains "invalid email".
+  if (lowerMessage.includes('invalid email format') || (lowerMessage.includes('invalid email') && !lowerMessage.includes('password'))) {
+    return AUTH_ERRORS.INVALID_EMAIL;
+  }
+
+  if (
+    lowerMessage.includes('password must be at least') ||
+    lowerMessage.includes('at least 6 characters') ||
+    lowerMessage.includes('password does not meet') ||
+    lowerMessage.includes('weak password')
+  ) {
+    return AUTH_ERRORS.WEAK_PASSWORD;
+  }
+
+  if (lowerMessage.includes('invalid phone') || lowerMessage.includes('phone number format')) {
+    return AUTH_ERRORS.INVALID_PHONE;
+  }
+
+  if (lowerMessage.includes('invalid firstname') || lowerMessage.includes('invalid first name')) {
+    return AUTH_ERRORS.INVALID_FIRST_NAME;
+  }
+
+  if (lowerMessage.includes('invalid lastname') || lowerMessage.includes('invalid last name')) {
+    return AUTH_ERRORS.INVALID_LAST_NAME;
+  }
+
+  // Login only: do not reveal which of the two fields was wrong.
+  if (lowerMessage.includes('invalid email or password') || lowerMessage.includes('invalid password')) {
     return AUTH_ERRORS.INVALID_CREDENTIALS;
   }
 
@@ -137,10 +167,6 @@ export const getGraphQLErrorMessage = (error) => {
 
   if (lowerMessage.includes('email already exists') || lowerMessage.includes('user already exists')) {
     return AUTH_ERRORS.EMAIL_EXISTS;
-  }
-
-  if (lowerMessage.includes('weak password')) {
-    return AUTH_ERRORS.WEAK_PASSWORD;
   }
 
   // Server errors

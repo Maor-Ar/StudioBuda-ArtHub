@@ -1,15 +1,38 @@
 import Joi from 'joi';
 import { ValidationError } from './errors.js';
 
+const TLD_TYPOS = {
+  con: 'com',
+  cmo: 'com',
+  comm: 'com',
+  coom: 'com',
+  cpm: 'com',
+  nte: 'net',
+  nett: 'net',
+  ogr: 'org',
+};
+
 // Email validation
 export const validateEmail = (email) => {
   const schema = Joi.string().email().required();
   const { error } = schema.validate(email);
   if (error) {
+    const tld = typeof email === 'string' ? email.trim().toLowerCase().split('.').pop() : '';
+    const suggestion = TLD_TYPOS[tld];
+    if (suggestion) {
+      throw new ValidationError(
+        `כתובת האימייל אינה תקינה. ייתכן שהסיומת צריכה להיות .${suggestion}`,
+        'email'
+      );
+    }
     throw new ValidationError('Invalid email format', 'email');
   }
   return true;
 };
+
+// Strip spaces, dashes, and parentheses so "050-123-4567" validates like "0501234567".
+export const normalizePhone = (phone) =>
+  typeof phone === 'string' ? phone.replace(/[\s\-()]/g, '') : phone;
 
 // Israeli phone number validation (basic)
 export const validatePhone = (phone) => {
@@ -17,7 +40,7 @@ export const validatePhone = (phone) => {
   const schema = Joi.string()
     .pattern(/^(\+972|0)?[1-9]\d{8}$/)
     .required();
-  const { error } = schema.validate(phone);
+  const { error } = schema.validate(normalizePhone(phone));
   if (error) {
     throw new ValidationError('Invalid phone number format (Israeli format required)', 'phone');
   }

@@ -4,14 +4,14 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Keyboa
 import { useMutation } from '@apollo/client';
 import { useAuth } from '../../context/AuthContext';
 import { REGISTER } from '../../services/graphql/mutations';
-import { validateName, validatePhone, validatePassword, validatePasswordMatch } from '../../utils/validation';
+import { validateName, validatePhone, validateEmail, validatePassword, validatePasswordMatch } from '../../utils/validation';
 import { getGraphQLErrorMessage, SUCCESS_MESSAGES } from '../../utils/errorMessages';
 import { showErrorToast, showSuccessToast } from '../../utils/toast';
 import { STORAGE_KEYS } from '../../utils/constants';
 import RememberMeRow from '../../components/RememberMeRow';
 
 const RegisterStep2Screen = ({ navigation, route }) => {
-  const email = route?.params?.email || '';
+  const [email, setEmail] = useState(route?.params?.email || '');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
@@ -23,6 +23,7 @@ const RegisterStep2Screen = ({ navigation, route }) => {
     firstName: '',
     lastName: '',
     phone: '',
+    email: '',
     password: '',
     confirmPassword: '',
   });
@@ -56,6 +57,11 @@ const RegisterStep2Screen = ({ navigation, route }) => {
     },
     onError: (error) => {
       const friendlyMessage = getGraphQLErrorMessage(error);
+      const field = error.graphQLErrors?.[0]?.extensions?.field;
+      const knownFields = ['firstName', 'lastName', 'phone', 'email', 'password', 'confirmPassword'];
+      if (knownFields.includes(field)) {
+        setErrors((prev) => ({ ...prev, [field]: friendlyMessage }));
+      }
       showErrorToast(friendlyMessage);
     },
   });
@@ -86,6 +92,14 @@ const RegisterStep2Screen = ({ navigation, route }) => {
   };
 
   /**
+   * Handles email input change
+   */
+  const handleEmailChange = (text) => {
+    setEmail(text);
+    clearFieldError('email');
+  };
+
+  /**
    * Handles phone input change
    */
   const handlePhoneChange = (text) => {
@@ -113,7 +127,14 @@ const RegisterStep2Screen = ({ navigation, route }) => {
    * Validates all fields before submission
    */
   const validateAllFields = () => {
-    const newErrors = {};
+    const newErrors = {
+      firstName: '',
+      lastName: '',
+      phone: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+    };
     let isValid = true;
 
     // Validate first name
@@ -127,6 +148,13 @@ const RegisterStep2Screen = ({ navigation, route }) => {
     const lastNameValidation = validateName(lastName, 'שם משפחה');
     if (!lastNameValidation.isValid) {
       newErrors.lastName = lastNameValidation.error;
+      isValid = false;
+    }
+
+    // Validate email (editable here, including endings such as .con)
+    const emailValidation = validateEmail(email);
+    if (!emailValidation.isValid) {
+      newErrors.email = emailValidation.error;
       isValid = false;
     }
 
@@ -152,19 +180,17 @@ const RegisterStep2Screen = ({ navigation, route }) => {
     }
 
     setErrors(newErrors);
-    return isValid;
+    return { isValid, errors: newErrors };
   };
 
   /**
    * Handles registration submission
    */
   const handleRegister = async () => {
-    // Validate all fields
-    const isValid = validateAllFields();
+    const { isValid, errors: fieldErrors } = validateAllFields();
 
     if (!isValid) {
-      // Show first error in toast
-      const firstError = Object.values(errors).find((err) => err);
+      const firstError = Object.values(fieldErrors).find((err) => err);
       if (firstError) {
         showErrorToast(firstError);
       }
@@ -178,7 +204,7 @@ const RegisterStep2Screen = ({ navigation, route }) => {
             firstName: firstName.trim(),
             lastName: lastName.trim(),
             email: email.toLowerCase().trim(),
-            phone: phone.trim(),
+            phone: phone.replace(/[\s\-()]/g, ''),
             password,
           },
         },
@@ -249,16 +275,21 @@ const RegisterStep2Screen = ({ navigation, route }) => {
         />
         {errors.phone ? <Text style={styles.errorText}>{errors.phone}</Text> : null}
 
-        {/* Email Input (Read-only) */}
+        {/* Email Input */}
         <TextInput
-          style={[styles.input, styles.inputDisabled]}
+          style={[styles.input, errors.email && styles.inputError]}
           placeholder="אימייל"
           placeholderTextColor="#4E0D66"
           value={email}
-          editable={false}
+          onChangeText={handleEmailChange}
+          keyboardType="email-address"
+          autoCapitalize="none"
           textAlign="right"
           autoComplete="off"
+          autoCorrect={false}
+          spellCheck={false}
         />
+        {errors.email ? <Text style={styles.errorText}>{errors.email}</Text> : null}
 
         {/* Password Input */}
         <TextInput
@@ -273,7 +304,11 @@ const RegisterStep2Screen = ({ navigation, route }) => {
           autoCorrect={false}
           spellCheck={false}
         />
-        {errors.password ? <Text style={styles.errorText}>{errors.password}</Text> : null}
+        {errors.password ? (
+          <Text style={styles.errorText}>{errors.password}</Text>
+        ) : (
+          <Text style={styles.hintText}>לפחות 6 תווים</Text>
+        )}
 
         {/* Confirm Password Input */}
         <TextInput
@@ -361,10 +396,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#FF6B6B',
   },
-  inputDisabled: {
-    opacity: 0.7,
-    backgroundColor: '#E8B4D6',
-  },
   errorText: {
     color: '#FFD1E3',
     fontSize: 12,
@@ -374,6 +405,14 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(78, 13, 102, 0.5)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
+  },
+  hintText: {
+    color: '#FFD1E3',
+    fontSize: 12,
+    marginBottom: 8,
+    marginLeft: 10,
+    textAlign: 'right',
+    opacity: 0.85,
   },
   button: {
     width: '100%',
