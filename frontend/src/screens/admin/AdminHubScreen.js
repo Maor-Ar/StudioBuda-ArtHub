@@ -56,7 +56,7 @@ const HELP_TEXTS = {
   classDistribution:
     'החישוב דינמי לפי שם השיעור בפועל. שמות ארוכים מוצגים בקיצור (2 מילים), ובלחיצה/hover רואים את השם המלא. הרישומים כאן הם מזדמנים בלבד, בלי קבועים.',
   regulars:
-    'קבועים הם משתמשים ששמורים על סדרת השיעור לכל מפגש. הם לא מופיעים ברישומים המזדמנים. התרשים מציג כמה קבועים יש בכל שיעור.',
+    'המספר הוא אנשים שמשלמים כרגע על מנוי שיעור קבוע, כל אדם פעם אחת, לפי השיעור שהמנוי שמור אליו. מנוי שבוטל לא נספר גם אם המקום עדיין שמור עד סוף התקופה. הספירה לא נלקחת מרשימת השמות על השיעור.',
   averageTenure:
     'מנויים: ממוצע חודשי פעילות במנויים שהסתיימו. כרטיסיות: ממוצע מספר רכישות כרטיסיה לכל משתמש.',
   subRetention:
@@ -229,7 +229,7 @@ const AdminHubScreen = ({ navigation }) => {
             <KpiCard
               title="קבועים בשיעורים"
               value={Number(metrics.regulars?.seatedRegulars || 0)}
-              subtitle={`מנויים פעילים: ${metrics.regulars?.activeReservedSubscriptions || 0} · שיעורים עם קבועים: ${metrics.regulars?.classesWithRegulars || 0}`}
+              subtitle={`שיעורים עם קבועים משלמים: ${metrics.regulars?.classesWithRegulars || 0}`}
               infoText={HELP_TEXTS.regulars}
             />
             <BarChartCard

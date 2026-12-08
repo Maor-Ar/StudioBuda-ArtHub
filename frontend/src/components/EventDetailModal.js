@@ -83,6 +83,7 @@ const EventDetailModal = ({
   isReservedRegular = false,
   canManageRegulars = false,
   onRegularsChanged,
+  regularsRevision = 0,
 }) => {
   if (!event) return null;
 
@@ -96,9 +97,10 @@ const EventDetailModal = ({
   const [addRegularOpen, setAddRegularOpen] = useState(false);
   const [cancelFormOpen, setCancelFormOpen] = useState(false);
   const seriesId = event?.baseEventId || event?.id || null;
+  const occurrenceId = event?.id || null;
   const { data: regularsData, refetch: refetchRegulars } = useQuery(GET_EVENT_RESERVED_REGULARS, {
-    variables: { eventId: seriesId },
-    skip: !canManageRegulars || !visible || !seriesId,
+    variables: { eventId: occurrenceId },
+    skip: !canManageRegulars || !visible || !occurrenceId,
     fetchPolicy: 'network-only',
   });
   const { data: usersData } = useQuery(GET_ALL_USERS, {
@@ -152,6 +154,12 @@ const EventDetailModal = ({
       setCancelFormOpen(false);
     }
   }, [visible]);
+
+  useEffect(() => {
+    if (!regularsRevision || !visible || !canManageRegulars || !occurrenceId) return;
+    refetchRegulars();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regularsRevision]);
 
   const openAdminEdit = () => {
     if (isRecurringOccurrence) {
@@ -411,9 +419,13 @@ const EventDetailModal = ({
 
                 {canManageRegulars ? (
                   <View style={styles.rosterGroup}>
-                    <Text style={styles.rosterGroupTitle}>קבועים בסדרה</Text>
+                    <Text style={styles.rosterGroupTitle}>
+                      {isRecurringOccurrence ? 'קבועים לתאריך זה' : 'קבועים בשיעור'}
+                    </Text>
                     <Text style={styles.regularsHelp}>
-                      שמורים לכל המפגשים. הסרה משחררת את המקום הקבוע, לא שבוע בודד.
+                      {isRecurringOccurrence
+                        ? 'רק מי שתופס מקום במפגש הזה. עריכה של התאריך הזה בלבד משחררת את המקום לשבוע אחד. הסר קבוע מוציא אותו מכל המפגשים.'
+                        : 'הסרה משחררת את המקום הקבוע בשיעור.'}
                     </Text>
                     {reservedRegulars.length === 0 ? (
                       <Text style={styles.emptyRegistrationsText}>אין קבועים בשיעור זה</Text>
@@ -602,7 +614,6 @@ const EventDetailModal = ({
           if (!changes || Object.keys(changes).length === 0) return;
           onAdminEdit?.(changes, editScope);
           setEditModalVisible(false);
-          refetchRegulars();
         }}
       />
     </Modal>

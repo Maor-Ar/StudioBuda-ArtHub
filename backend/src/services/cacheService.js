@@ -103,7 +103,7 @@ class CacheService {
   }
 
   getDashboardMetricsKey() {
-    return 'dashboard:metrics:v2';
+    return 'dashboard:metrics:v3';
   }
 }
 

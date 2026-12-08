@@ -1,4 +1,4 @@
-import { toUtcDateKey } from './helpers.js';
+import { parseEventOccurrenceId, toUtcDateKey } from './helpers.js';
 import { EVENT_TYPES, TRANSACTION_TYPES } from '../config/constants.js';
 
 export const reservedRegularIds = (eventOrList) => {
@@ -67,6 +67,47 @@ export const accessEndsDateFromTransaction = (transaction) => {
   const accessEndsDate = new Date(periodStart);
   accessEndsDate.setMonth(accessEndsDate.getMonth() + 1);
   return accessEndsDate.toISOString();
+};
+
+const reservedPaymentRecency = (transaction) => {
+  const date =
+    toDateValue(transaction?.lastPaymentDate) ||
+    toDateValue(transaction?.lastRenewalDate) ||
+    toDateValue(transaction?.purchaseDate) ||
+    toDateValue(transaction?.updatedAt) ||
+    toDateValue(transaction?.createdAt);
+  return date ? date.getTime() : 0;
+};
+
+/** Active reserved-subscription that is being paid for right now. */
+export const isCurrentlyPayingReservedSubscription = (transaction) => {
+  if (!transaction || transaction.transactionType !== TRANSACTION_TYPES.RESERVED_SUBSCRIPTION) {
+    return false;
+  }
+  if (transaction.isActive !== true) return false;
+  if (!transaction.userId || !transaction.reservedEventId) return false;
+  return true;
+};
+
+/**
+ * One seat per paying regular. A cancelled subscription that still holds the
+ * seat until the paid period ends is not counted. The class id is the series,
+ * even when the transaction points at a single occurrence.
+ */
+export const currentPayingRegularSeats = (transactions = []) => {
+  const latestByUser = new Map();
+  for (const transaction of transactions) {
+    if (!isCurrentlyPayingReservedSubscription(transaction)) continue;
+    const existing = latestByUser.get(transaction.userId);
+    if (!existing || reservedPaymentRecency(transaction) >= reservedPaymentRecency(existing)) {
+      latestByUser.set(transaction.userId, transaction);
+    }
+  }
+
+  return [...latestByUser.values()].map((transaction) => ({
+    userId: transaction.userId,
+    eventId: parseEventOccurrenceId(transaction.reservedEventId).actualEventId,
+  }));
 };
 
 export const holdsReservedSeat = (transaction, now = new Date()) => {

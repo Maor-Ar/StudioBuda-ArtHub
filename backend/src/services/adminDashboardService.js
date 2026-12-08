@@ -1,6 +1,6 @@
 import { db } from '../config/firebase.js';
 import { TRANSACTION_TYPES, CACHE_TTL } from '../config/constants.js';
-import { holdsReservedSeat, reservedRegularIds } from '../utils/reservedRegulars.js';
+import { currentPayingRegularSeats } from '../utils/reservedRegulars.js';
 import cacheService from './cacheService.js';
 
 const MONTH_LABELS_HE = [
@@ -475,24 +475,28 @@ class AdminDashboardService {
     });
     const avgDaysBetweenPunchCardPurchases = average(punchIntervalsDays);
 
-    const activeReservedSubscriptions = transactions.filter((tx) => holdsReservedSeat(tx)).length;
-    const regularsByClass = [...eventsMap.values()]
-      .filter((event) => event.isActive !== false && reservedRegularIds(event).length > 0)
-      .map((event) => {
-        const fullLabel = normalizeClassLabel(event);
+    const payingSeats = currentPayingRegularSeats(transactions);
+    const countsByEvent = new Map();
+    for (const seat of payingSeats) {
+      countsByEvent.set(seat.eventId, (countsByEvent.get(seat.eventId) || 0) + 1);
+    }
+    const regularsByClass = [...countsByEvent.entries()]
+      .map(([eventId, regularsCount]) => {
+        const event = eventsMap.get(eventId);
+        const fullLabel = event ? normalizeClassLabel(event) : 'שיעור לא נמצא';
         return {
-          key: event.id,
+          key: eventId,
           fullLabel,
           shortLabel: shortClassLabel(fullLabel) || fullLabel,
-          regularsCount: reservedRegularIds(event).length,
-          maxRegistrations: Number(event.maxRegistrations || 0),
+          regularsCount,
+          maxRegistrations: Number(event?.maxRegistrations || 0),
         };
       })
       .sort((a, b) => b.regularsCount - a.regularsCount || a.fullLabel.localeCompare(b.fullLabel, 'he'));
-    const seatedRegulars = regularsByClass.reduce((sum, item) => sum + item.regularsCount, 0);
+    const seatedRegulars = payingSeats.length;
     const regulars = {
       seatedRegulars,
-      activeReservedSubscriptions,
+      activeReservedSubscriptions: seatedRegulars,
       classesWithRegulars: regularsByClass.length,
       byClass: regularsByClass,
     };

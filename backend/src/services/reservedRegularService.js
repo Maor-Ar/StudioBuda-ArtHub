@@ -23,6 +23,7 @@ import registrationService from './registrationService.js';
 import userService from './userService.js';
 
 const LOCKS_COLLECTION = 'reserved_regular_locks';
+const OCCURRENCE_OVERRIDES_COLLECTION = 'event_occurrence_overrides';
 
 const NO_SEAT_MESSAGE = 'אין מקום פנוי לקבועים בשיעור זה';
 const INELIGIBLE_MESSAGE = 'השיעור לא זמין למנוי קבוע';
@@ -184,7 +185,43 @@ class ReservedRegularService {
       }
     });
 
+    await this.stripUserFromOccurrenceOverrides(actualEventId, userId);
     await this.invalidateEvent(actualEventId);
+  }
+
+  async stripUserFromOccurrenceOverrides(eventId, userId) {
+    const snap = await db
+      .collection(OCCURRENCE_OVERRIDES_COLLECTION)
+      .where('eventId', '==', eventId)
+      .get();
+    if (snap.empty) return;
+
+    let batch = db.batch();
+    let writes = 0;
+    const commitIfNeeded = async (force = false) => {
+      if (writes === 0) return;
+      if (!force && writes < 400) return;
+      await batch.commit();
+      batch = db.batch();
+      writes = 0;
+    };
+
+    for (const doc of snap.docs) {
+      const data = doc.data() || {};
+      const overrides = data.overrides || {};
+      const ids = reservedRegularIds(overrides.reservedRegularUserIds);
+      if (!ids.includes(userId)) continue;
+      batch.update(doc.ref, {
+        overrides: {
+          ...overrides,
+          reservedRegularUserIds: ids.filter((id) => id !== userId),
+        },
+        updatedAt: new Date(),
+      });
+      writes += 1;
+      await commitIfNeeded(false);
+    }
+    await commitIfNeeded(true);
   }
 
   async markRelease(userId, eventId, releaseAt) {

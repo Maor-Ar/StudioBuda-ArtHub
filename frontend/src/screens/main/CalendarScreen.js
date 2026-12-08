@@ -91,6 +91,7 @@ const CalendarScreen = () => {
     myRegistrations: 0,
   });
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const [regularsRevision, setRegularsRevision] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
   const [removingRegistrationId, setRemovingRegistrationId] = useState(null);
   const [calendarModalEvent, setCalendarModalEvent] = useState(null);
@@ -325,6 +326,7 @@ const CalendarScreen = () => {
           console.error('[ADMIN EDIT EVENT] Error refetching:', error);
           showSuccessToast('השיעור עודכן בהצלחה');
         }
+        setRegularsRevision((revision) => revision + 1);
         if (shouldCloseModal) {
           setModalVisible(false);
           setSelectedEvent(null);
@@ -1082,6 +1084,7 @@ const CalendarScreen = () => {
               removingRegistrationId={removingRegistrationId}
               isReservedRegular={!!selectedEvent.viewerIsReservedRegular}
               canManageRegulars={canManageRegulars}
+              regularsRevision={regularsRevision}
               onRegularsChanged={() => refreshCalendarDataRef.current?.({ includeEventRegs: true })}
             />
           );

@@ -7,6 +7,7 @@ import {
   holdsReservedSeat,
   isEligibleWeeklyClass,
   isRegularsListFull,
+  currentPayingRegularSeats,
   occupiedSeatCount,
   reservedSeatMovePatch,
   startOfNextUtcDay,
@@ -131,6 +132,38 @@ describe('reserved regular capacity', () => {
     });
     expect(occupiedSeatCount(2, series)).toBe(5);
     expect(occupiedSeatCount(2, resolved)).toBe(3);
+  });
+
+  it('counts each currently paying regular once, on the class they pay for', () => {
+    const paying = (userId, eventId, extra = {}) => ({
+      userId,
+      transactionType: 'reserved_subscription',
+      isActive: true,
+      reservedEventId: eventId,
+      ...extra,
+    });
+
+    expect(
+      currentPayingRegularSeats([
+        paying('u1', 'class-a', { lastPaymentDate: '2026-11-01T00:00:00.000Z' }),
+        paying('u1', 'class-b', { lastPaymentDate: '2026-12-01T00:00:00.000Z' }),
+        paying('u2', 'class-a'),
+        paying('u3', 'class-a_2026-12-08'),
+        {
+          userId: 'u4',
+          transactionType: 'reserved_subscription',
+          isActive: false,
+          reservedEventId: 'class-a',
+          reservationReleaseAt: '2026-12-31T00:00:00.000Z',
+        },
+        { userId: 'u5', transactionType: 'subscription', isActive: true },
+        paying('u6', ''),
+      ])
+    ).toEqual([
+      { userId: 'u1', eventId: 'class-b' },
+      { userId: 'u2', eventId: 'class-a' },
+      { userId: 'u3', eventId: 'class-a' },
+    ]);
   });
 
   it('re-points a reserved seat without cancelling the transaction', () => {
